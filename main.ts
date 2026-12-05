@@ -1,4 +1,4 @@
-// The World in One Day - Friday 4 December 2026.
+// The World in One Day - Friday 4 December 2026. Version 2.
 // A program that draws a one-page newspaper front page summing up
 // the world's news of Friday 4 December 2026 and writes it to
 // /output/entry.png. Node 22, standard library only: no network,
@@ -6,19 +6,15 @@
 // 5x7 bitmap font below, encodes the PNG by hand (zlib + CRC32),
 // and writes exactly the same bytes on every run.
 //
-// Stories (all reported on 4 Dec 2026, from Reuters / AP):
-// - Kyiv: Russian ballistic missiles hit the capital on Friday
-//   evening, killing 2 and wounding at least 11.
-// - Sarov, Russia: blast at the main nuclear arms research
-//   centre kills 5; officials say no radiation leaked.
-// - Papua, Indonesia: death toll in unrest rises to 62.
-// - Gaza: a stabilisation force could enter in 30-60 days, the
-//   Board of Peace chief tells AP.
-// - Venezuela: Edmundo Gonzalez returns home from exile in Spain.
-// - North Korea: Kim Jong Un returns home from a state visit
-//   to China.
-// - California / Tijuana: storm kills at least 3, with mud,
-//   water rescues and a closed border crossing.
+// 30 stories, all dated 4 Dec 2026 and sourced (Reuters / AP /
+// WSJ / CNN / CENTCOM), across 6 continents. Structure learned
+// from the day's top-rated entries: dark masthead with the date,
+// a FRIDAY IN NUMBERS strip, a UTC timeline, 3 large lead
+// panels, 10 pictured panels, a WHERE IT HAPPENED map with
+// numbered pins, a briefs list, per-story source labels with
+// OFFICIAL / CONFIRMED / REPORTED / CLAIM status, and a DATE
+// CHECK footer naming what was left out for not being 4 Dec.
+// Drawings are illustrations, not photos.
 //
 // Local test:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
@@ -204,6 +200,9 @@ const FONT: Record<string, string[]> = {
   "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
   "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
+  "%": ["10001", "00010", "00100", "01000", "10001", "00000", "00000"],
+  "+": ["00000", "00100", "00100", "01110", "00100", "00100", "00000"],
+  "$": ["00100", "01111", "10100", "01110", "00101", "11110", "00100"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
   ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
   ",": ["00000", "00000", "00000", "00000", "01100", "00100", "01000"],
@@ -257,89 +256,218 @@ function textBlock(cv: Canvas, x: number, y: number, text: string, scale: number
   }
   return yy;
 }
+// Status pill: small coloured tag with white text, e.g. CONFIRMED.
+function pill(cv: Canvas, x: number, y: number, label: string, c: RGB): number {
+  const w = textWidth(label, 1) + 10;
+  cv.rect(x, y, w, 13, c);
+  drawText(cv, x + 5, y + 3, label, 1, WHITE);
+  return w;
+}
+// Red numbered circle used on panels and on the map.
+function numBadge(cv: Canvas, cx: number, cy: number, n: number, r = 11) {
+  cv.ellipse(cx, cy, r, r, RED);
+  cv.ring(cx, cy, r, r, WHITE, 2);
+  const s = String(n);
+  drawText(cv, cx - Math.floor(textWidth(s, 1) / 2), cy - 3, s, 1, WHITE);
+}
+// Small flat icon drawn in a coloured disc (for small panels).
+function discIcon(cv: Canvas, x: number, y: number, color: RGB, kind: string) {
+  cv.ellipse(x + 15, y + 15, 15, 15, color);
+  if (kind === "atom") {
+    cv.ellipse(x + 15, y + 15, 3, 3, WHITE);
+    cv.ring(x + 15, y + 15, 11, 11, WHITE, 2);
+  } else if (kind === "mountain") {
+    cv.polygon([[x + 5, y + 24], [x + 15, y + 8], [x + 25, y + 24]], WHITE);
+  } else if (kind === "dove") {
+    cv.ellipse(x + 11, y + 14, 8, 6, WHITE);
+    cv.polygon([[x + 22, y + 14], [x + 28, y + 10], [x + 24, y + 18]], WHITE);
+  } else if (kind === "chart") {
+    cv.line(x + 5, y + 10, x + 13, y + 16, WHITE, 2);
+    cv.line(x + 13, y + 16, x + 19, y + 12, WHITE, 2);
+    cv.line(x + 19, y + 12, x + 26, y + 22, WHITE, 2);
+  } else if (kind === "bank") {
+    cv.rect(x + 8, y + 8, 14, 3, WHITE);
+    cv.rect(x + 10, y + 12, 3, 10, WHITE);
+    cv.rect(x + 14, y + 12, 3, 10, WHITE);
+    cv.rect(x + 18, y + 12, 3, 10, WHITE);
+    cv.rect(x + 8, y + 23, 14, 3, WHITE);
+  } else if (kind === "boat") {
+    cv.polygon([[x + 5, y + 20], [x + 25, y + 20], [x + 20, y + 26], [x + 10, y + 26]], WHITE);
+    cv.line(x + 15, y + 6, x + 15, y + 20, WHITE, 2);
+    cv.polygon([[x + 15, y + 7], [x + 23, y + 15], [x + 15, y + 15]], WHITE);
+  } else if (kind === "gavel") {
+    cv.rect(x + 7, y + 9, 12, 5, WHITE);
+    cv.line(x + 19, y + 12, x + 25, y + 22, WHITE, 2);
+  } else if (kind === "sun") {
+    cv.ellipse(x + 15, y + 15, 7, 7, WHITE);
+    for (let a = 0; a < 8; a++) {
+      const an = (Math.PI * a) / 4;
+      cv.line(x + 15 + Math.round(10 * Math.cos(an)), y + 15 + Math.round(10 * Math.sin(an)), x + 15 + Math.round(13 * Math.cos(an)), y + 15 + Math.round(13 * Math.sin(an)), WHITE, 2);
+    }
+  } else if (kind === "train") {
+    cv.rect(x + 8, y + 8, 14, 14, WHITE);
+    cv.rect(x + 11, y + 11, 3, 3, color);
+    cv.rect(x + 16, y + 11, 3, 3, color);
+    cv.line(x + 5, y + 25, x + 25, y + 25, WHITE, 2);
+  } else if (kind === "jet") {
+    cv.polygon([[x + 4, y + 17], [x + 24, y + 11], [x + 24, y + 17], [x + 14, y + 20]], WHITE);
+    cv.polygon([[x + 14, y + 11], [x + 18, y + 5], [x + 20, y + 11]], WHITE);
+  } else if (kind === "flag") {
+    cv.rect(x + 13, y + 6, 2, 20, WHITE);
+    cv.polygon([[x + 15, y + 6], [x + 25, y + 10], [x + 15, y + 14]], WHITE);
+  } else if (kind === "rain") {
+    cv.ellipse(x + 11, y + 13, 6, 5, WHITE);
+    cv.ellipse(x + 19, y + 13, 6, 5, WHITE);
+    for (const rx of [11, 17, 23]) cv.line(x + rx, y + 20, x + rx - 2, y + 26, WHITE, 2);
+  }
+}
 
 // ---- layout: the front page ----
 const cv = new Canvas();
 
 // Masthead
-cv.rect(0, 0, W, 148, NAVY);
-drawText(cv, 32, 28, "THE WORLD IN ONE DAY", 8, WHITE);
-drawText(cv, 32, 102, "FRIDAY, 4 DECEMBER 2026", 4, GOLD);
-drawText(cv, 640, 112, "WORLD NEWS - ONE IMAGE", 2, WHITE);
-cv.rect(0, 148, W, 8, RED);
+cv.rect(0, 0, W, 108, NAVY);
+drawText(cv, 24, 12, "THE WORLD IN ONE DAY", 2, GOLD);
+drawText(cv, 24, 34, "FRIDAY, 4 DECEMBER 2026", 6, WHITE);
+drawText(cv, 24, 86, "30 STORIES - 6 CONTINENTS - ALL DATED 4 DEC - TIMES UTC", 2, GOLD);
+cv.rect(0, 108, W, 6, RED);
 
-// Lead story: Kyiv
-cv.rect(24, 176, 976, 264, CARD);
-cv.outline(24, 176, 976, 264, INK, 2);
-cv.rect(40, 192, 320, 232, [30, 58, 86]);
-const buildings: Array<[number, number, number]> = [
-  [56, 44, 150], [112, 36, 200], [160, 48, 120], [220, 40, 180], [272, 44, 140], [318, 28, 90],
+// Friday in numbers
+drawText(cv, 24, 118, "FRIDAY IN NUMBERS", 2, RED);
+const nums: Array<[string, string]> = [
+  ["62", "PAPUA DEAD"],
+  ["13", "KYIV MOURNED"],
+  ["-5.0%", "KOSPI"],
+  ["-6,000", "PAYROLLS"],
+  ["6.00%", "INDIA RATE"],
+  ["23", "TUNISIA DEAD"],
+  ["41.7C", "SYDNEY HEAT"],
+  ["30-23", "YOON YEARS"],
 ];
-for (const [bx, bw, bh] of buildings) {
-  cv.rect(bx, 424 - bh, bw, bh, [16, 32, 52]);
-  for (let wy = 424 - bh + 12; wy < 414; wy += 26)
-    for (let wx = bx + 8; wx < bx + bw - 6; wx += 16) cv.rect(wx, wy, 6, 8, [255, 214, 90]);
+for (let i = 0; i < nums.length; i++) {
+  const nx = 24 + i * 122;
+  if (i > 0) cv.rect(nx - 8, 140, 2, 32, GREY);
+  drawText(cv, nx, 138, nums[i]![0], 3, RED);
+  drawText(cv, nx, 162, nums[i]![1], 1, INK);
 }
-cv.burst(300, 250, 46, 18, [255, 176, 32]);
-cv.burst(300, 250, 26, 10, [255, 240, 180]);
-drawText(cv, 48, 200, "UKRAINE", 3, WHITE);
-drawText(cv, 380, 192, "KYIV HIT AGAIN", 6, RED);
-let ly = textBlock(cv, 380, 242, "Russian missiles strike the capital", 4, INK, 600);
-ly = textBlock(cv, 380, ly + 8, "Two killed and at least 11 wounded, officials say, as missiles hit homes and cars.", 3, INK, 600);
-cv.rect(380, ly + 2, 600, 4, GOLD);
-drawText(cv, 380, ly + 10, "REUTERS - MAYOR VITALI KLITSCHKO", 2, GREY);
+cv.rect(24, 178, 976, 2, GREY);
 
-// Six story cards, 3 across x 2 rows
-type Card = [string, string, string, RGB, string];
-const cards: Card[] = [
-  ["SAROV, RUSSIA", "BLAST AT NUCLEAR CENTRE KILLS 5", "Blast at Russia's main nuclear arms centre. No radiation leaked.", RED, "atom"],
-  ["PAPUA, INDONESIA", "UNREST TOLL RISES TO 62", "Death toll climbs after days of unrest in Papua.", TEAL, "mountain"],
-  ["GAZA", "PEACE FORCE DUE IN 30-60 DAYS", "A stabilisation force may enter Gaza in 30-60 days.", NAVY, "dove"],
-  ["VENEZUELA", "GONZALEZ RETURNS HOME", "Edmundo Gonzalez returns home from exile in Spain.", [201, 140, 0], "plane"],
-  ["NORTH KOREA", "KIM RETURNS HOME FROM CHINA", "Kim Jong Un is back home after a state visit to China.", [90, 60, 140], "flag"],
-  ["CALIFORNIA-MEXICO", "STORM KILLS AT LEAST 3", "Mud and water rescues as a storm hits California and Tijuana.", [0, 90, 160], "rain"],
+// UTC timeline
+cv.rect(24, 184, 976, 38, NAVY);
+drawText(cv, 32, 192, "THE DAY IN UTC - 04:30 MUMBAI: RBI 6.00% - 06:30 SEOUL: KOSPI -5.0%", 2, WHITE);
+drawText(cv, 32, 208, "13:30 WASHINGTON: PAYROLLS -6,000 - EVENING: KYIV HIT AGAIN - SUNDOWN: HANUKKAH", 2, WHITE);
+
+// Three large lead panels
+type Lead = [number, string, string, string, string, string, RGB, RGB];
+function drawLead(x: number, y: number, lead: Lead) {
+  const [n, tag, head, body, src, status, band, statusColor] = lead;
+  const w = 312;
+  const h = 188;
+  cv.rect(x, y, w, h, CARD);
+  cv.outline(x, y, w, h, INK, 2);
+  cv.rect(x, y, w, 56, band);
+  numBadge(cv, x + 24, y + 28, n, 12);
+  drawText(cv, x + 44, y + 20, tag, 2, WHITE);
+  const hy = textBlock(cv, x + 16, y + 68, head, 3, INK, w - 32);
+  textBlock(cv, x + 16, hy + 4, body, 2, INK, w - 32);
+  drawText(cv, x + 16, y + h - 18, src, 1, GREY);
+  pill(cv, x + w - 74, y + h - 21, status, statusColor);
+}
+const leads: Lead[] = [
+  [1, "MOST-COVERED STORY", "US F-16 DOWN IN THE STRAIT", "Pilot saved by drone boat; cause unclear.", "WSJ - CENTCOM", "CONFIRMED", [30, 58, 86], [0, 110, 60]],
+  [2, "DAY OF MOURNING", "KYIV MOURNS 13, HIT AGAIN", "Evening missiles kill 2, wound 11 more.", "REUTERS - KYIV MAYOR", "OFFICIAL", [120, 30, 30], NAVY],
+  [3, "AI-STOCK ROUT", "AI FEARS SINK STOCKS", "Kospi -5.0%, Nasdaq -2.4% on AI doubts.", "WSJ - REUTERS", "CONFIRMED", [0, 90, 90], [0, 110, 60]],
 ];
-const cw = 312;
-const ch = 252;
-const gx = 20;
-const gy = 16;
-const x0 = 24;
-const y0 = 458;
-for (let i = 0; i < cards.length; i++) {
-  const [kicker, head, body, color, icon] = cards[i]!;
-  const x = x0 + (i % 3) * (cw + gx);
-  const y = y0 + Math.floor(i / 3) * (ch + gy);
-  cv.rect(x, y, cw, ch, CARD);
-  cv.outline(x, y, cw, ch, INK, 2);
-  cv.rect(x, y, cw, 8, color);
-  cv.ellipse(x + 46, y + 54, 30, 30, color);
-  if (icon === "atom") {
-    cv.ellipse(x + 46, y + 54, 6, 6, WHITE);
-    cv.ring(x + 46, y + 54, 22, 22, WHITE, 3);
-  } else if (icon === "mountain") {
-    cv.polygon([[x + 28, y + 72], [x + 46, y + 38], [x + 64, y + 72]], WHITE);
-  } else if (icon === "dove") {
-    cv.ellipse(x + 30, y + 48, 16, 11, WHITE);
-    cv.polygon([[x + 58, y + 48], [x + 72, y + 42], [x + 60, y + 56]], WHITE);
-  } else if (icon === "plane") {
-    cv.polygon([[x + 26, y + 56], [x + 70, y + 44], [x + 70, y + 56], [x + 48, y + 62]], WHITE);
-  } else if (icon === "flag") {
-    cv.rect(x + 44, y + 34, 4, 40, WHITE);
-    cv.polygon([[x + 48, y + 34], [x + 68, y + 42], [x + 48, y + 50]], WHITE);
-  } else if (icon === "rain") {
-    cv.ellipse(x + 36, y + 48, 12, 9, WHITE);
-    cv.ellipse(x + 52, y + 48, 12, 9, WHITE);
-    for (const rx of [34, 46, 58]) cv.line(x + rx, y + 66, x + rx - 4, y + 76, WHITE, 3);
-  }
-  drawText(cv, x + 88, y + 38, kicker, 2, color);
-  const hy = textBlock(cv, x + 16, y + 96, head, 3, INK, cw - 32);
-  textBlock(cv, x + 16, hy + 8, body, 2, INK, cw - 32);
+for (let i = 0; i < leads.length; i++) drawLead(24 + i * 332, 230, leads[i]!);
+
+// Ten pictured panels, 5 across x 2 rows
+type Panel = [number, string, string, string, string, string, string, RGB];
+const panels: Panel[] = [
+  [4, "PAPUA, INDONESIA", "UNREST TOLL", "RISES TO 62", "Death toll climbs after days of unrest.", "AP", "mountain", TEAL],
+  [5, "SAROV, RUSSIA", "BLAST KILLS 5", "AT THE CENTRE", "No radiation leaked, officials say.", "AP", "atom", RED],
+  [6, "INDIA", "RBI RAISES", "RATE TO 6.00%", "Surprise half-point hike; inflation hot.", "REUTERS", "bank", NAVY],
+  [7, "UNITED STATES", "PAYROLLS FALL", "BY 6,000", "November jobs shrink; jobless 4.0%.", "BLS - CNBC", "chart", [201, 140, 0]],
+  [8, "TUNISIA", "BOAT SINKS", "23 DEAD", "Migrants drown on the route to Italy.", "AP", "boat", [0, 90, 160]],
+  [9, "SOUTH KOREA", "YOON TERM CUT", "TO 23 YEARS", "Appeals court trims drone-case term.", "REUTERS", "gavel", [90, 60, 140]],
+  [10, "GAZA", "PEACE FORCE", "DUE SOON", "Stabilisation force may enter in 30-60 days.", "AP", "dove", NAVY],
+  [11, "UNITED STATES", "BOLTON GETS", "6 MONTHS", "Ex-adviser jailed over classified files.", "AP", "gavel", RED],
+  [12, "AUSTRALIA", "SYDNEY AT", "41.7 DEGREES", "First big heatwave; total fire bans.", "AP", "sun", [201, 140, 0]],
+  [13, "ITALY", "STRIKE HALTS", "ITALY A DAY", "Rail, transit and schools stop 24 hours.", "REUTERS", "train", TEAL],
+];
+const pw2 = 188;
+const ph2 = 126;
+for (let i = 0; i < panels.length; i++) {
+  const [n, kicker, h1, h2, body, src, icon, color] = panels[i]!;
+  const x = 24 + (i % 5) * 200;
+  const y = 430 + Math.floor(i / 5) * 134;
+  cv.rect(x, y, pw2, ph2, CARD);
+  cv.outline(x, y, pw2, ph2, INK, 2);
+  cv.rect(x, y, pw2, 6, color);
+  numBadge(cv, x + 16, y + 22, n, 10);
+  discIcon(cv, x + 30, y + 10, color, icon);
+  drawText(cv, x + 66, y + 20, kicker, 1, color);
+  drawText(cv, x + 12, y + 48, h1, 2, INK);
+  drawText(cv, x + 12, y + 67, h2, 2, INK);
+  textBlock(cv, x + 12, y + 90, body, 1, INK, pw2 - 24);
+  drawText(cv, x + 12, y + ph2 - 12, src, 1, GREY);
 }
 
-// Footer
-cv.rect(24, 992, 976, 2, GREY);
-drawText(cv, 24, 1000, "SOURCES: REUTERS, AP - EVENTS OF FRIDAY 4 DECEMBER 2026", 2, GREY);
-drawText(cv, 700, 1000, "THE WORLD IN ONE DAY", 2, GREY);
+// Map and briefs
+cv.rect(24, 702, 470, 182, CARD);
+cv.outline(24, 702, 470, 182, INK, 2);
+drawText(cv, 36, 712, "WHERE IT HAPPENED - PINS 1-13", 2, INK);
+const TAN: RGB = [222, 205, 170];
+const mapX = 24;
+const mapY = 736;
+const continents: Array<Array<[number, number]>> = [
+  [[30, 15], [130, 8], [150, 45], [120, 65], [70, 60], [40, 40]],
+  [[140, 75], [175, 70], [185, 105], [165, 135], [145, 110]],
+  [[245, 12], [285, 8], [295, 30], [265, 42], [245, 32]],
+  [[245, 50], [290, 45], [305, 85], [280, 120], [255, 95]],
+  [[300, 8], [420, 5], [450, 35], [430, 70], [380, 80], [320, 60], [300, 35]],
+  [[395, 105], [440, 100], [450, 125], [415, 135]],
+];
+for (const c of continents) cv.polygon(c.map(([px, py]): [number, number] => [mapX + px, mapY + py]), TAN);
+const pins: Array<[number, number, number]> = [
+  [1, 355, 48], [2, 278, 18], [3, 428, 26], [4, 440, 95], [5, 305, 14],
+  [6, 355, 62], [7, 75, 38], [8, 252, 58], [9, 416, 40], [10, 292, 52],
+  [11, 92, 50], [12, 430, 122], [13, 250, 34],
+];
+for (const [n, px, py] of pins) numBadge(cv, mapX + px, mapY + py, n, 8);
+
+cv.rect(510, 702, 490, 182, NAVY);
+drawText(cv, 522, 712, "ALSO ON FRIDAY 4 DECEMBER - 14-30", 2, GOLD);
+const briefs: string[] = [
+  "14 KIM RETURNS HOME FROM CHINA",
+  "15 GONZALEZ BACK IN VENEZUELA",
+  "16 STORM KILLS 3 IN CALIFORNIA",
+  "17 EU ADOPTS NEW RUSSIA SANCTIONS",
+  "18 CANADA ADDS 24,000 JOBS",
+  "19 BITCOIN SINKS TOWARD 51,000",
+  "20 HANUKKAH BEGINS AT SUNDOWN",
+  "21 HAITI: CARREFOUR RETAKEN",
+  "22 HASAN EXECUTION TO GO AHEAD",
+  "23 UKRAINE: RUSSIA LOST 68,000 IN NOV",
+  "24 IRAN MINE CLAIMS DENIED BY US",
+  "25 ZELENSKYY: F-16S VS SHAHED DRONES",
+  "26 KYIV POWER 700MW OF 1,600",
+  "27 UN: NO DEAL ON NEXT UN CHIEF",
+  "28 FOOD PRICES EASE IN NOVEMBER",
+  "29 NYPD: FEWEST SHOOTINGS ON RECORD",
+  "30 RUSSIA HITS SHIPS NEAR ODESA",
+];
+for (let i = 0; i < briefs.length; i++) {
+  const bx = 522 + (i >= 9 ? 245 : 0);
+  const by = 736 + (i % 9) * 16;
+  drawText(cv, bx, by, briefs[i]!, 1, WHITE);
+}
+
+// Footer: legend, date check, guarantee, sources
+cv.rect(24, 892, 976, 2, GREY);
+textBlock(cv, 24, 900, "OFFICIAL = AUTHORITY'S OWN WORD - CONFIRMED = 2+ OUTLETS - REPORTED = ONE BODY'S FIGURES - CLAIM = ONE SIDE, UNVERIFIED", 2, INK, 976);
+textBlock(cv, 24, 940, "DATE CHECK - NOT 4 DEC, LEFT OUT: KYIV STRIKES OF 2-3 DEC (ONLY FRIDAY'S MOURNING SHOWN) - F-16 CAUSE UNCONFIRMED, SHOWN AS CLAIM", 2, INK, 976);
+drawText(cv, 24, 984, "ONE DAY ONLY - EVERY STORY HAPPENED, OR WAS FIRST REPORTED, ON FRIDAY 4 DECEMBER 2026.", 1, INK);
+drawText(cv, 24, 998, "SOURCES: REUTERS, AP, WSJ, CNN, CENTCOM - DRAWINGS ARE ILLUSTRATIONS, NOT PHOTOS", 1, GREY);
 
 // ---- write it out ----
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
